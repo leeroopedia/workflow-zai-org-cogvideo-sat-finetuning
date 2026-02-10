@@ -1,0 +1,71 @@
+## Training Configuration
+## Defines training hyperparameters, data pipeline, and DeepSpeed settings.
+## Adjust learning rate based on training type:
+##   - LoRA: 1e-3 to 5e-4
+##   - Full SFT: 1e-5
+
+args:
+  checkpoint_activations: True  # Gradient checkpointing to save memory
+  model_parallel_size: 1
+  experiment_name: lora-disney
+  mode: finetune
+  load: "{your_cogvideox_sat_folder}/transformer"  # Path to pretrained SAT weights
+  no_load_rng: True
+  train_iters: 1000     # LoRA: 1000+, Full SFT: 500+
+  eval_iters: 1
+  eval_interval: 100    # Evaluate every N iterations
+  eval_batch_size: 1
+  save: ckpts           # Checkpoint output directory
+  save_interval: 500    # Save checkpoint every N iterations
+  log_interval: 20      # Log metrics every N iterations
+  train_data: ["disney"]  # Path(s) to training data directories
+  valid_data: ["disney"]  # Path(s) to validation data directories
+  split: 1,0,0
+  num_workers: 8
+  force_train: True
+  only_log_video_latents: True  # Save latents instead of decoded video (faster)
+
+data:
+  target: data_video.SFTDataset
+  params:
+    video_size: [480, 720]    # [height, width] - Standard CogVideoX-2B resolution
+    fps: 8                     # Target FPS
+    max_num_frames: 49         # Must be 4k+1 for 3D VAE
+    skip_frms_num: 3.          # Skip transition frames at start/end
+
+deepspeed:
+  train_micro_batch_size_per_gpu: 2
+  gradient_accumulation_steps: 1
+  steps_per_print: 50
+  gradient_clipping: 0.1
+  zero_optimization:
+    stage: 2
+    cpu_offload: false
+    contiguous_gradients: false
+    overlap_comm: true
+    reduce_scatter: true
+    reduce_bucket_size: 1000000000
+    allgather_bucket_size: 1000000000
+    load_from_fp32_weights: false
+  zero_allow_untested_optimizer: true
+  bf16:
+    enabled: True   # True for CogVideoX-5B, False for CogVideoX-2B
+  fp16:
+    enabled: False  # False for CogVideoX-5B, True for CogVideoX-2B
+  loss_scale: 0
+  loss_scale_window: 400
+  hysteresis: 2
+  min_loss_scale: 1
+
+  optimizer:
+    type: sat.ops.FusedEmaAdam
+    params:
+      lr: 0.00001       # 1e-3 to 5e-4 for LoRA, 1e-5 for SFT
+      betas: [0.9, 0.95]
+      eps: 1e-8
+      weight_decay: 1e-4
+
+  activation_checkpointing:
+    partition_activations: false
+    contiguous_memory_optimization: false
+  wall_clock_breakdown: false
